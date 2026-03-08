@@ -1,0 +1,315 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Auth Service API
+  version: 1.0.0
+  description: OAuth2, OIDC discovery, user lifecycle, and RBAC endpoints for the Enterprise POS platform.
+servers:
+  - url: https://auth.enterprise-pos.example.com
+  - url: http://localhost:4001
+tags:
+  - name: Auth
+  - name: Users
+  - name: Admin
+  - name: OIDC
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Service dependencies are reachable
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      responses:
+        '200':
+          description: Metrics payload
+  /api/v1/tenants/bootstrap:
+    post:
+      tags: [Auth]
+      summary: Bootstrap a new tenant and its first admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BootstrapTenantRequest'
+      responses:
+        '201':
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BootstrapTenantResponse'
+        '409':
+          description: Tenant slug or admin already exists
+  /api/v1/auth/register:
+    post:
+      tags: [Users]
+      summary: Register a user within a tenant
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '403':
+          description: Caller lacks required role
+  /api/v1/oauth/token:
+    post:
+      tags: [Auth]
+      summary: Issue access tokens using password, refresh token, or client credentials grants
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PasswordGrantRequest'
+                - $ref: '#/components/schemas/RefreshGrantRequest'
+                - $ref: '#/components/schemas/ClientCredentialsRequest'
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PasswordGrantRequest'
+                - $ref: '#/components/schemas/RefreshGrantRequest'
+                - $ref: '#/components/schemas/ClientCredentialsRequest'
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid credentials or token
+  /api/v1/users/me:
+    get:
+      tags: [Users]
+      summary: Return the authenticated user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Authenticated user details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+  /api/v1/admin/roles/assign:
+    post:
+      tags: [Admin]
+      summary: Assign roles to a tenant user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRolesRequest'
+      responses:
+        '200':
+          description: Roles assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+  /api/v1/oidc/.well-known/openid-configuration:
+    get:
+      tags: [OIDC]
+      summary: OpenID Connect discovery document
+      responses:
+        '200':
+          description: OIDC metadata
+  /api/v1/oidc/.well-known/jwks.json:
+    get:
+      tags: [OIDC]
+      summary: JSON Web Key Set document
+      responses:
+        '200':
+          description: Public signing keys
+  /api/v1/oidc/userinfo:
+    get:
+      tags: [OIDC]
+      summary: Return OIDC-style user info for the caller
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User info claims
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    BootstrapTenantRequest:
+      type: object
+      required: [tenantName, tenantSlug, adminEmail, adminPassword, givenName, familyName]
+      properties:
+        tenantName:
+          type: string
+        tenantSlug:
+          type: string
+        adminEmail:
+          type: string
+          format: email
+        adminPassword:
+          type: string
+          format: password
+        givenName:
+          type: string
+        familyName:
+          type: string
+    BootstrapTenantResponse:
+      type: object
+      properties:
+        tenant:
+          $ref: '#/components/schemas/TenantResponse'
+        adminUser:
+          $ref: '#/components/schemas/UserResponse'
+    RegisterUserRequest:
+      type: object
+      required: [email, password, givenName, familyName]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        tenantSlug:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        givenName:
+          type: string
+        familyName:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    PasswordGrantRequest:
+      type: object
+      required: [grant_type, username, password, tenant_slug]
+      properties:
+        grant_type:
+          type: string
+          enum: [password]
+        tenant_slug:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    RefreshGrantRequest:
+      type: object
+      required: [grant_type, refresh_token]
+      properties:
+        grant_type:
+          type: string
+          enum: [refresh_token]
+        refresh_token:
+          type: string
+    ClientCredentialsRequest:
+      type: object
+      required: [grant_type, client_id, client_secret]
+      properties:
+        grant_type:
+          type: string
+          enum: [client_credentials]
+        client_id:
+          type: string
+        client_secret:
+          type: string
+          format: password
+        scope:
+          type: string
+    TokenResponse:
+      type: object
+      properties:
+        token_type:
+          type: string
+          example: Bearer
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+        scope:
+          type: string
+    TenantResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        givenName:
+          type: string
+        familyName:
+          type: string
+        status:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    UserProfileResponse:
+      allOf:
+        - $ref: '#/components/schemas/UserResponse'
+        - type: object
+          properties:
+            tenantSlug:
+              type: string
+            tenantName:
+              type: string
+    AssignRolesRequest:
+      type: object
+      required: [userId, roles]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: string
