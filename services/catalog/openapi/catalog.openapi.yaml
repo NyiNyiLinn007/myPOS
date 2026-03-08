@@ -1,0 +1,320 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Catalog Service API
+  version: 1.0.0
+  description: Product catalog, pricing, tax rate, store, and inventory APIs for Enterprise POS.
+servers:
+  - url: https://catalog.enterprise-pos.example.com
+  - url: http://localhost:4002
+tags:
+  - name: Stores
+  - name: TaxRates
+  - name: Products
+  - name: Inventory
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Service dependencies are reachable
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      responses:
+        '200':
+          description: Metrics payload
+  /api/v1/catalog/stores:
+    post:
+      tags: [Stores]
+      summary: Create a store for a tenant
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoreRequest'
+      responses:
+        '201':
+          description: Store created
+  /api/v1/catalog/tax-rates:
+    post:
+      tags: [TaxRates]
+      summary: Create a tax rate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaxRateRequest'
+      responses:
+        '201':
+          description: Tax rate created
+  /api/v1/catalog/products:
+    post:
+      tags: [Products]
+      summary: Create a product, price records, and optional initial stock
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+      responses:
+        '201':
+          description: Product created
+  /api/v1/catalog/products/search:
+    get:
+      tags: [Products]
+      summary: Search products by text, SKU, or barcode
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: barcode
+          schema:
+            type: string
+        - in: query
+          name: storeId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: currencyCode
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 3
+      responses:
+        '200':
+          description: Product search results
+  /api/v1/catalog/products/{productId}:
+    get:
+      tags: [Products]
+      summary: Get a product with resolved price and availability
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: productId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: storeId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: currencyCode
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 3
+      responses:
+        '200':
+          description: Product detail
+  /api/v1/inventory/adjustments:
+    post:
+      tags: [Inventory]
+      summary: Adjust on-hand inventory
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustInventoryRequest'
+      responses:
+        '200':
+          description: Availability after adjustment
+  /api/v1/inventory/reservations:
+    post:
+      tags: [Inventory]
+      summary: Reserve inventory for an order or workflow
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReserveInventoryRequest'
+      responses:
+        '200':
+          description: Reservation created
+  /api/v1/inventory/reservations/{reservationKey}/release:
+    post:
+      tags: [Inventory]
+      summary: Release a reservation
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: reservationKey
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reservation released
+  /api/v1/inventory/reservations/{reservationKey}/commit:
+    post:
+      tags: [Inventory]
+      summary: Commit a reservation to a sale
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: reservationKey
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reservation committed
+  /api/v1/inventory/products/{productId}/availability:
+    get:
+      tags: [Inventory]
+      summary: Get availability for a product in a store
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: productId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: storeId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Availability snapshot
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CreateStoreRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+    CreateTaxRateRequest:
+      type: object
+      required: [code, name, rateBps]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        rateBps:
+          type: integer
+        jurisdiction:
+          type: string
+        inclusive:
+          type: boolean
+    CreateProductRequest:
+      type: object
+      required: [sku, name, unitOfMeasure, taxRateId, prices]
+      properties:
+        sku:
+          type: string
+        barcode:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        unitOfMeasure:
+          type: string
+        taxRateId:
+          type: string
+          format: uuid
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/PriceInput'
+        initialStock:
+          type: object
+          properties:
+            storeId:
+              type: string
+              format: uuid
+            quantity:
+              type: number
+    PriceInput:
+      type: object
+      required: [currencyCode, amountMinor]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        currencyCode:
+          type: string
+        amountMinor:
+          type: integer
+    AdjustInventoryRequest:
+      type: object
+      required: [productId, storeId, quantityDelta, reason]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        quantityDelta:
+          type: number
+        reason:
+          type: string
+        referenceType:
+          type: string
+        referenceId:
+          type: string
+    ReserveInventoryRequest:
+      type: object
+      required: [reservationKey, productId, storeId, quantity]
+      properties:
+        reservationKey:
+          type: string
+        productId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        quantity:
+          type: number
+        referenceType:
+          type: string
+        referenceId:
+          type: string
