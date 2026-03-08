@@ -1,0 +1,283 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Orders Service API
+  version: 1.0.0
+  description: Order drafting, totals, payment transition tracking, refunds, and transaction event APIs.
+servers:
+  - url: https://orders.enterprise-pos.example.com
+  - url: http://localhost:4003
+tags:
+  - name: Orders
+  - name: Payments
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Service dependencies are reachable
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      responses:
+        '200':
+          description: Metrics payload
+  /api/v1/orders:
+    post:
+      tags: [Orders]
+      summary: Create a draft order
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Draft order created
+  /api/v1/orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get an order with line items and payment attempts
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order detail
+  /api/v1/orders/{orderId}/lines:
+    put:
+      tags: [Orders]
+      summary: Replace all order line items and recalculate totals
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceOrderLinesRequest'
+      responses:
+        '200':
+          description: Updated order detail
+  /api/v1/orders/{orderId}/submit:
+    post:
+      tags: [Orders]
+      summary: Move a draft order into payment collection
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order submitted
+  /api/v1/orders/{orderId}/payments/authorize:
+    post:
+      tags: [Payments]
+      summary: Record a payment authorization
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizePaymentRequest'
+      responses:
+        '200':
+          description: Authorization recorded
+  /api/v1/orders/{orderId}/payments/capture:
+    post:
+      tags: [Payments]
+      summary: Record a payment capture and complete the order
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapturePaymentRequest'
+      responses:
+        '200':
+          description: Capture recorded
+  /api/v1/orders/{orderId}/payments/refund:
+    post:
+      tags: [Payments]
+      summary: Record a payment refund
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPaymentRequest'
+      responses:
+        '200':
+          description: Refund recorded
+  /api/v1/orders/{orderId}/cancel:
+    post:
+      tags: [Orders]
+      summary: Cancel an order and emit compensation events
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelOrderRequest'
+      responses:
+        '200':
+          description: Order cancelled
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required: [storeId, currencyCode]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        currencyCode:
+          type: string
+        note:
+          type: string
+    ReplaceOrderLinesRequest:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderLineInput'
+    OrderLineInput:
+      type: object
+      required: [productId, sku, productName, quantity, unitPriceMinor, taxRateBps]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        sku:
+          type: string
+        productName:
+          type: string
+        quantity:
+          type: number
+        unitPriceMinor:
+          type: integer
+        taxRateBps:
+          type: integer
+    AuthorizePaymentRequest:
+      type: object
+      required: [provider, providerPaymentId, idempotencyKey, amountMinor]
+      properties:
+        provider:
+          type: string
+        providerPaymentId:
+          type: string
+        idempotencyKey:
+          type: string
+        amountMinor:
+          type: integer
+        metadata:
+          type: object
+          additionalProperties: true
+    CapturePaymentRequest:
+      type: object
+      required: [provider, providerPaymentId, idempotencyKey, amountMinor]
+      properties:
+        provider:
+          type: string
+        providerPaymentId:
+          type: string
+        idempotencyKey:
+          type: string
+        amountMinor:
+          type: integer
+        metadata:
+          type: object
+          additionalProperties: true
+    RefundPaymentRequest:
+      type: object
+      required: [provider, providerPaymentId, idempotencyKey, amountMinor]
+      properties:
+        provider:
+          type: string
+        providerPaymentId:
+          type: string
+        idempotencyKey:
+          type: string
+        amountMinor:
+          type: integer
+        reason:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    CancelOrderRequest:
+      type: object
+      properties:
+        reason:
+          type: string
