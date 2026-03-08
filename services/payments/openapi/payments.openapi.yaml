@@ -1,0 +1,398 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Payments Service
+  version: 1.0.0
+  description: >
+    Payment orchestration APIs for token registration, manual authorization and capture,
+    refunds, voids, and verified PSP webhook processing.
+servers:
+  - url: https://payments.enterprise-pos.example.com
+tags:
+  - name: PaymentTokens
+  - name: Payments
+  - name: Webhooks
+paths:
+  /api/v1/payment-tokens:
+    post:
+      tags: [PaymentTokens]
+      summary: Register a tokenized payment method reference
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPaymentTokenRequest'
+      responses:
+        '201':
+          description: Token registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentToken'
+  /api/v1/payments/authorizations:
+    post:
+      tags: [Payments]
+      summary: Authorize a payment against a stored token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizePaymentRequest'
+      responses:
+        '201':
+          description: Payment authorization created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+  /api/v1/payments/{paymentId}:
+    get:
+      tags: [Payments]
+      summary: Fetch a payment aggregate
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: paymentId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment aggregate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+  /api/v1/payments/{paymentId}/capture:
+    post:
+      tags: [Payments]
+      summary: Capture an authorized payment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: paymentId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapturePaymentRequest'
+      responses:
+        '200':
+          description: Payment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+  /api/v1/payments/{paymentId}/refunds:
+    post:
+      tags: [Payments]
+      summary: Refund a captured payment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: paymentId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPaymentRequest'
+      responses:
+        '200':
+          description: Payment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+  /api/v1/payments/{paymentId}/void:
+    post:
+      tags: [Payments]
+      summary: Void an uncaptured authorization
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: paymentId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidPaymentRequest'
+      responses:
+        '200':
+          description: Payment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+  /api/v1/payments/webhooks/{provider}:
+    post:
+      tags: [Webhooks]
+      summary: Receive and verify PSP webhook deliveries
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            $ref: '#/components/schemas/PaymentProvider'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '202':
+          description: Delivery accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    PaymentProvider:
+      type: string
+      enum: [stripe, psp-sim]
+    RegisterPaymentTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, providerToken]
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        providerToken:
+          type: string
+        customerReference:
+          type: string
+        cardBrand:
+          type: string
+        cardLast4:
+          type: string
+          minLength: 4
+          maxLength: 4
+        expMonth:
+          type: integer
+        expYear:
+          type: integer
+        metadata:
+          type: object
+          additionalProperties: true
+    AuthorizePaymentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        [provider, orderId, storeId, paymentTokenId, currencyCode, amountMinor, captureMode, idempotencyKey]
+      properties:
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        orderId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        paymentTokenId:
+          type: string
+          format: uuid
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amountMinor:
+          type: integer
+          minimum: 1
+        captureMode:
+          type: string
+          enum: [manual, automatic]
+        idempotencyKey:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    CapturePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, idempotencyKey]
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 1
+        idempotencyKey:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    RefundPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, idempotencyKey]
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 1
+        idempotencyKey:
+          type: string
+        reason:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    VoidPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey]
+      properties:
+        idempotencyKey:
+          type: string
+        reason:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    PaymentToken:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        providerToken:
+          type: string
+        reusable:
+          type: boolean
+        cardBrand:
+          type: string
+          nullable: true
+        cardLast4:
+          type: string
+          nullable: true
+        customerReference:
+          type: string
+          nullable: true
+        expMonth:
+          type: integer
+          nullable: true
+        expYear:
+          type: integer
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+        createdBy:
+          type: string
+    PaymentOperation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operationType:
+          type: string
+          enum: [authorize, capture, refund, void, webhook, chargeback]
+        status:
+          type: string
+          enum: [succeeded, failed, received]
+        amountMinor:
+          type: integer
+        idempotencyKey:
+          type: string
+          nullable: true
+        providerOperationId:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+    PaymentDetail:
+      type: object
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            tenantId:
+              type: string
+              format: uuid
+            orderId:
+              type: string
+              format: uuid
+            storeId:
+              type: string
+              format: uuid
+            provider:
+              $ref: '#/components/schemas/PaymentProvider'
+            providerPaymentId:
+              type: string
+            status:
+              type: string
+            captureMode:
+              type: string
+              enum: [manual, automatic]
+            currencyCode:
+              type: string
+            authorizedMinor:
+              type: integer
+            capturedMinor:
+              type: integer
+            refundedMinor:
+              type: integer
+            lastFailureCode:
+              type: string
+              nullable: true
+            lastFailureMessage:
+              type: string
+              nullable: true
+            metadata:
+              type: object
+              additionalProperties: true
+            token:
+              $ref: '#/components/schemas/PaymentToken'
+            operations:
+              type: array
+              items:
+                $ref: '#/components/schemas/PaymentOperation'
+    WebhookAck:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+        duplicate:
+          type: boolean
+        eventType:
+          type: string
+        paymentId:
+          type: string
+          nullable: true
