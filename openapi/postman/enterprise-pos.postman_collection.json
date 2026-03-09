@@ -1,0 +1,722 @@
+{
+  "info": {
+    "_postman_id": "5c81884a-ff07-4e2c-839e-6fc6ef0b3368",
+    "name": "Enterprise POS Local",
+    "description": "Local development collection for Enterprise POS. The main business requests target the API gateway with development headers enabled; direct auth and edge connector requests are included for local verification.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayBaseUrl", "value": "http://localhost:4000" },
+    { "key": "authBaseUrl", "value": "http://localhost:4001" },
+    { "key": "edgeBaseUrl", "value": "http://127.0.0.1:4107" },
+    { "key": "tenantId", "value": "11111111-1111-1111-1111-111111111111" },
+    { "key": "devSub", "value": "cashier.demo" },
+    { "key": "devTokenType", "value": "user" },
+    { "key": "devRoles", "value": "tenant_admin,store_manager,cashier" },
+    { "key": "devScopes", "value": "gateway:read,catalog:read,catalog:write,inventory:read,inventory:write,orders:read,orders:write,payments:read,payments:write,reconciliation:read,reconciliation:write,notifications:read,notifications:write" },
+    { "key": "currencyCode", "value": "MMK" },
+    { "key": "paymentProvider", "value": "psp-sim" },
+    { "key": "paymentProviderToken", "value": "sim_tok_postman_demo" },
+    { "key": "storeId", "value": "" },
+    { "key": "taxRateId", "value": "" },
+    { "key": "productId", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "orderNumber", "value": "" },
+    { "key": "paymentTokenId", "value": "" },
+    { "key": "paymentId", "value": "" },
+    { "key": "providerPaymentId", "value": "" },
+    { "key": "batchId", "value": "" },
+    { "key": "clientToken", "value": "" },
+    { "key": "sessionToken", "value": "" },
+    { "key": "edgeWebSocketUrl", "value": "" },
+    { "key": "authTenantSlug", "value": "demo-retail" },
+    { "key": "authAdminEmail", "value": "admin@demo-retail.local" },
+    { "key": "authAdminPassword", "value": "ReplaceThisWithAStrongPassword123!" },
+    { "key": "bearerToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Gateway Ready",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/health/ready",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["health", "ready"]
+            }
+          }
+        },
+        {
+          "name": "Gateway Upstreams",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/gateway/upstreams",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "gateway", "upstreams"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Bootstrap Tenant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.tenant?.id) pm.collectionVariables.set('authTenantId', json.tenant.id);",
+                  "if (json?.tenant?.slug) pm.collectionVariables.set('authTenantSlug', json.tenant.slug);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantName\": \"Demo Retail\",\n  \"tenantSlug\": \"{{authTenantSlug}}\",\n  \"adminEmail\": \"{{authAdminEmail}}\",\n  \"adminPassword\": \"{{authAdminPassword}}\",\n  \"givenName\": \"Demo\",\n  \"familyName\": \"Admin\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{authBaseUrl}}/api/v1/tenants/bootstrap",
+              "host": ["{{authBaseUrl}}"],
+              "path": ["api", "v1", "tenants", "bootstrap"]
+            }
+          }
+        },
+        {
+          "name": "Password Grant Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.access_token) pm.collectionVariables.set('bearerToken', json.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/x-www-form-urlencoded", "type": "text" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "username", "value": "{{authAdminEmail}}", "type": "text" },
+                { "key": "password", "value": "{{authAdminPassword}}", "type": "text" },
+                { "key": "tenant_slug", "value": "{{authTenantSlug}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{authBaseUrl}}/api/v1/oauth/token",
+              "host": ["{{authBaseUrl}}"],
+              "path": ["api", "v1", "oauth", "token"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Catalog Setup",
+      "item": [
+        {
+          "name": "Create Store",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('storeId', json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"main-lane\",\n  \"name\": \"Main Lane\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/catalog/stores",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "catalog", "stores"]
+            }
+          }
+        },
+        {
+          "name": "Create Tax Rate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('taxRateId', json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"std\",\n  \"name\": \"Standard Tax\",\n  \"rateBps\": 500,\n  \"inclusive\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/catalog/tax-rates",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "catalog", "tax-rates"]
+            }
+          }
+        },
+        {
+          "name": "Create Product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('productId', json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"coffee-001\",\n  \"barcode\": \"100000000001\",\n  \"name\": \"House Coffee\",\n  \"description\": \"12oz brewed coffee\",\n  \"unitOfMeasure\": \"cup\",\n  \"taxRateId\": \"{{taxRateId}}\",\n  \"prices\": [\n    {\n      \"currencyCode\": \"{{currencyCode}}\",\n      \"amountMinor\": 4500,\n      \"storeId\": \"{{storeId}}\"\n    }\n  ],\n  \"initialStock\": {\n    \"storeId\": \"{{storeId}}\",\n    \"quantity\": 100\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/catalog/products",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "catalog", "products"]
+            }
+          }
+        },
+        {
+          "name": "Search Product",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/catalog/products/search?storeId={{storeId}}&currencyCode={{currencyCode}}&q=coffee",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "catalog", "products", "search"],
+              "query": [
+                { "key": "storeId", "value": "{{storeId}}" },
+                { "key": "currencyCode", "value": "{{currencyCode}}" },
+                { "key": "q", "value": "coffee" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Checkout",
+      "item": [
+        {
+          "name": "Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('orderId', json.id);",
+                  "if (json?.orderNumber) pm.collectionVariables.set('orderNumber', json.orderNumber);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeId\": \"{{storeId}}\",\n  \"currencyCode\": \"{{currencyCode}}\",\n  \"note\": \"Postman checkout smoke test\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Replace Order Lines",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lines\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"sku\": \"coffee-001\",\n      \"productName\": \"House Coffee\",\n      \"quantity\": 2,\n      \"unitPriceMinor\": 4500,\n      \"taxRateBps\": 500\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}/lines",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "lines"]
+            }
+          }
+        },
+        {
+          "name": "Submit Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}/submit",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "Register Payment Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('paymentTokenId', json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{paymentProvider}}\",\n  \"providerToken\": \"{{paymentProviderToken}}\",\n  \"customerReference\": \"walk-in-postman\",\n  \"metadata\": {\n    \"source\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/payment-tokens",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "payment-tokens"]
+            }
+          }
+        },
+        {
+          "name": "Authorize Payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('paymentId', json.id);",
+                  "if (json?.providerPaymentId) pm.collectionVariables.set('providerPaymentId', json.providerPaymentId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{paymentProvider}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"storeId\": \"{{storeId}}\",\n  \"paymentTokenId\": \"{{paymentTokenId}}\",\n  \"currencyCode\": \"{{currencyCode}}\",\n  \"amountMinor\": 9450,\n  \"captureMode\": \"manual\",\n  \"idempotencyKey\": \"postman-{{orderId}}-authorize\",\n  \"metadata\": {\n    \"channel\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/payments/authorizations",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "payments", "authorizations"]
+            }
+          }
+        },
+        {
+          "name": "Record Order Authorization",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{paymentProvider}}\",\n  \"providerPaymentId\": \"{{providerPaymentId}}\",\n  \"idempotencyKey\": \"postman-{{orderId}}-record-authorize\",\n  \"amountMinor\": 9450,\n  \"metadata\": {\n    \"source\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}/payments/authorize",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "payments", "authorize"]
+            }
+          }
+        },
+        {
+          "name": "Capture Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 9450,\n  \"idempotencyKey\": \"postman-{{orderId}}-capture\",\n  \"metadata\": {\n    \"channel\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/payments/{{paymentId}}/capture",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "payments", "{{paymentId}}", "capture"]
+            }
+          }
+        },
+        {
+          "name": "Record Order Capture",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{paymentProvider}}\",\n  \"providerPaymentId\": \"{{providerPaymentId}}\",\n  \"idempotencyKey\": \"postman-{{orderId}}-record-capture\",\n  \"amountMinor\": 9450,\n  \"metadata\": {\n    \"source\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}/payments/capture",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "payments", "capture"]
+            }
+          }
+        },
+        {
+          "name": "Get Order",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}"]
+            }
+          }
+        },
+        {
+          "name": "Refund Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 4500,\n  \"idempotencyKey\": \"postman-{{orderId}}-refund\",\n  \"metadata\": {\n    \"reason\": \"customer-return\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/payments/{{paymentId}}/refunds",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "payments", "{{paymentId}}", "refunds"]
+            }
+          }
+        },
+        {
+          "name": "Record Order Refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{paymentProvider}}\",\n  \"providerPaymentId\": \"{{providerPaymentId}}\",\n  \"idempotencyKey\": \"postman-{{orderId}}-record-refund\",\n  \"amountMinor\": 4500,\n  \"reason\": \"customer_return\",\n  \"metadata\": {\n    \"source\": \"postman\"\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/orders/{{orderId}}/payments/refund",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "payments", "refund"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reconciliation",
+      "item": [
+        {
+          "name": "Close Batch",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.id) pm.collectionVariables.set('batchId', json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" },
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeId\": \"{{storeId}}\",\n  \"businessDate\": \"2026-03-09\",\n  \"provider\": \"{{paymentProvider}}\",\n  \"currencyCode\": \"{{currencyCode}}\",\n  \"expectedTransactions\": [\n    {\n      \"paymentId\": \"{{paymentId}}\",\n      \"orderId\": \"{{orderId}}\",\n      \"providerPaymentId\": \"{{providerPaymentId}}\",\n      \"transactionType\": \"sale\",\n      \"currencyCode\": \"{{currencyCode}}\",\n      \"grossMinor\": 9450,\n      \"feeMinor\": 0,\n      \"netMinor\": 9450,\n      \"metadata\": {\n        \"source\": \"postman\"\n      }\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/reconciliation/batches",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "reconciliation", "batches"]
+            }
+          }
+        },
+        {
+          "name": "Get Reconciliation Summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-dev-tenant-id", "value": "{{tenantId}}", "type": "text" },
+              { "key": "x-dev-sub", "value": "{{devSub}}", "type": "text" },
+              { "key": "x-dev-token-type", "value": "{{devTokenType}}", "type": "text" },
+              { "key": "x-dev-roles", "value": "{{devRoles}}", "type": "text" },
+              { "key": "x-dev-scopes", "value": "{{devScopes}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{gatewayBaseUrl}}/api/v1/reports/reconciliation-summary?dateFrom=2026-03-09&dateTo=2026-03-09&storeId={{storeId}}",
+              "host": ["{{gatewayBaseUrl}}"],
+              "path": ["api", "v1", "reports", "reconciliation-summary"],
+              "query": [
+                { "key": "dateFrom", "value": "2026-03-09" },
+                { "key": "dateTo", "value": "2026-03-09" },
+                { "key": "storeId", "value": "{{storeId}}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edge Connector",
+      "item": [
+        {
+          "name": "Pair Client",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.clientToken) pm.collectionVariables.set('clientToken', json.clientToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientName\": \"Postman POS Browser\",\n  \"pairingCode\": \"local-pairing-code-change-me\",\n  \"allowedOrigins\": [\n    \"http://localhost:3000\"\n  ],\n  \"scopes\": [\n    \"devices:read\",\n    \"audit:read\"\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{edgeBaseUrl}}/api/v1/pairings",
+              "host": ["{{edgeBaseUrl}}"],
+              "path": ["api", "v1", "pairings"]
+            }
+          }
+        },
+        {
+          "name": "Create Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.sessionToken) pm.collectionVariables.set('sessionToken', json.sessionToken);",
+                  "if (json?.websocketUrl) pm.collectionVariables.set('edgeWebSocketUrl', json.websocketUrl);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientToken\": \"{{clientToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{edgeBaseUrl}}/api/v1/sessions",
+              "host": ["{{edgeBaseUrl}}"],
+              "path": ["api", "v1", "sessions"]
+            }
+          }
+        },
+        {
+          "name": "List Devices",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-edge-client-token", "value": "{{clientToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{edgeBaseUrl}}/api/v1/devices",
+              "host": ["{{edgeBaseUrl}}"],
+              "path": ["api", "v1", "devices"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
