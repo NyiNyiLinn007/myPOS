@@ -1,0 +1,55 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS API Gateway
+  version: 1.0.0
+  description: >
+    Gateway admin endpoints and passthrough routing metadata for Enterprise POS microservices.
+servers:
+  - url: https://api.enterprise-pos.example.com
+  - url: http://localhost:4000
+tags:
+  - name: Gateway
+  - name: Proxy
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Service dependencies are reachable
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      responses:
+        '200':
+          description: Metrics payload
+  /api/v1/gateway/routes:
+    get:
+      tags: [Gateway]
+      summary: List configured gateway route prefixes and target services
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Route catalog
+  /api/v1/gateway/upstreams:
+    get:
+      tags: [Gateway]
+      summary: Probe configured upstream services
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Upstream health status
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
