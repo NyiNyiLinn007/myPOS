@@ -1,0 +1,114 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-config
+data:
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: '4004'
+  LOG_LEVEL: info
+  PUBLIC_BASE_URL: http://payments.enterprise-pos.svc.cluster.local:4004
+  CORS_ORIGINS: http://localhost:4173,https://pos.example.com,https://staging.pos.example.com
+  DATABASE_POOL_MAX: '50'
+  DATABASE_SSL: 'false'
+  ALLOW_INSECURE_DEV_AUTH: 'true'
+  AUTH_JWT_ISSUER: enterprise-pos-auth
+  AUTH_JWT_AUDIENCE: enterprise-pos
+  OUTBOUND_TIMEOUT_MS: '10000'
+  STRIPE_API_BASE_URL: https://api.stripe.com
+  SIMULATOR_BASE_URL: http://psp-simulator:4010
+  KMS_KEY_ALIAS: alias/enterprise-pos-payments
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: payments-secrets
+type: Opaque
+stringData:
+  DATABASE_URL: postgres://postgres:change-me@postgres:5432/enterprise_pos_payments
+  AUTH_JWT_PUBLIC_KEY_PEM_BASE64: ''
+  STRIPE_SECRET_KEY: ''
+  STRIPE_WEBHOOK_SECRET: ''
+  SIMULATOR_API_KEY: sim-api-key
+  SIMULATOR_WEBHOOK_SECRET: simulator-secret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: migrate
+          image: ghcr.io/your-org/enterprise-pos/payments:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache postgresql-client >/dev/null
+              until pg_isready -d "$DATABASE_URL"; do sleep 2; done
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /app/db/migrations/0001_payments_schema.sql
+          envFrom:
+            - configMapRef:
+                name: payments-config
+            - secretRef:
+                name: payments-secrets
+      containers:
+        - name: payments
+          image: ghcr.io/your-org/enterprise-pos/payments:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: payments-config
+            - secretRef:
+                name: payments-secrets
+          ports:
+            - containerPort: 4004
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 4004
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 4004
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 192Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+spec:
+  selector:
+    app.kubernetes.io/name: payments
+  ports:
+    - name: http
+      port: 4004
+      targetPort: 4004

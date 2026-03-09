@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'codex/**'
+
+jobs:
+  verify:
+    name: Lint, Unit, Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Build
+        run: npm run build
+
+  integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs:
+      - verify
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run integration tests
+        run: npm run test:integration
+
+  e2e:
+    name: UI E2E
+    runs-on: ubuntu-latest
+    needs:
+      - verify
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright tests
+        run: npm run test:e2e -w @enterprise-pos/pos-ui
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            web/pos-ui/playwright-report
+            web/pos-ui/test-results
+          if-no-files-found: ignore
+
+  containerize:
+    name: Container Build
+    runs-on: ubuntu-latest
+    needs:
+      - verify
+      - integration
+      - e2e
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image_name: api-gateway
+            dockerfile: services/api-gateway/Dockerfile
+          - image_name: auth
+            dockerfile: services/auth/Dockerfile
+          - image_name: catalog
+            dockerfile: services/catalog/Dockerfile
+          - image_name: orders
+            dockerfile: services/orders/Dockerfile
+          - image_name: payments
+            dockerfile: services/payments/Dockerfile
+          - image_name: psp-simulator
+            dockerfile: services/psp-simulator/Dockerfile
+          - image_name: reconciliation
+            dockerfile: services/reconciliation/Dockerfile
+          - image_name: notifications
+            dockerfile: services/notifications/Dockerfile
+          - image_name: edge-connector
+            dockerfile: services/edge-connector/Dockerfile
+          - image_name: pos-ui
+            dockerfile: web/pos-ui/Dockerfile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          tags: ghcr.io/${{ github.repository_owner }}/enterprise-pos/${{ matrix.image_name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VITE_API_BASE_URL=http://localhost:4000
+            VITE_EDGE_WS_URL=ws://127.0.0.1:4107/rpc/v1
+
+      - name: Mock push notice
+        run: echo "Mock push complete for ghcr.io/${{ github.repository_owner }}/enterprise-pos/${{ matrix.image_name }}:${{ github.sha }}"

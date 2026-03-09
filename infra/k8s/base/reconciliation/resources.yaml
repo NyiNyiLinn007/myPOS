@@ -1,0 +1,107 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reconciliation-config
+data:
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: '4005'
+  LOG_LEVEL: info
+  PUBLIC_BASE_URL: http://reconciliation.enterprise-pos.svc.cluster.local:4005
+  CORS_ORIGINS: http://localhost:4173,https://pos.example.com,https://staging.pos.example.com
+  DATABASE_POOL_MAX: '50'
+  DATABASE_SSL: 'false'
+  ALLOW_INSECURE_DEV_AUTH: 'true'
+  AUTH_JWT_ISSUER: enterprise-pos-auth
+  AUTH_JWT_AUDIENCE: enterprise-pos
+  KMS_KEY_ALIAS: alias/enterprise-pos-reconciliation
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reconciliation-secrets
+type: Opaque
+stringData:
+  DATABASE_URL: postgres://postgres:change-me@postgres:5432/enterprise_pos_reconciliation
+  AUTH_JWT_PUBLIC_KEY_PEM_BASE64: ''
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reconciliation
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reconciliation
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reconciliation
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: migrate
+          image: ghcr.io/your-org/enterprise-pos/reconciliation:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache postgresql-client >/dev/null
+              until pg_isready -d "$DATABASE_URL"; do sleep 2; done
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /app/db/migrations/0001_reconciliation_schema.sql
+          envFrom:
+            - configMapRef:
+                name: reconciliation-config
+            - secretRef:
+                name: reconciliation-secrets
+      containers:
+        - name: reconciliation
+          image: ghcr.io/your-org/enterprise-pos/reconciliation:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: reconciliation-config
+            - secretRef:
+                name: reconciliation-secrets
+          ports:
+            - containerPort: 4005
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 4005
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 4005
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reconciliation
+spec:
+  selector:
+    app.kubernetes.io/name: reconciliation
+  ports:
+    - name: http
+      port: 4005
+      targetPort: 4005

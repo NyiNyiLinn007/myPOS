@@ -1,0 +1,109 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-connector-config
+data:
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: '4011'
+  LOG_LEVEL: info
+  PUBLIC_BASE_URL: http://edge-connector.enterprise-pos.svc.cluster.local:4011
+  CORS_ORIGINS: http://localhost:4173,https://pos.example.com,https://staging.pos.example.com
+  DATABASE_POOL_MAX: '30'
+  DATABASE_SSL: 'false'
+  ALLOW_INSECURE_LOCAL_TRANSPORT: 'true'
+  ALLOW_SIMULATED_HARDWARE: 'true'
+  EDGE_WORKSTATION_ID: register-1
+  EDGE_SESSION_TTL_MINUTES: '30'
+  KMS_KEY_ALIAS: alias/enterprise-pos-edge
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: edge-connector-secrets
+type: Opaque
+stringData:
+  DATABASE_URL: postgres://postgres:change-me@postgres:5432/enterprise_pos_edge
+  EDGE_PAIRING_CODE: local-pairing-code-change-me
+  EDGE_TOKEN_PEPPER: replace-with-kms-backed-secret-value
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge-connector
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: edge-connector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: edge-connector
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: migrate
+          image: ghcr.io/your-org/enterprise-pos/edge-connector:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache postgresql-client >/dev/null
+              until pg_isready -d "$DATABASE_URL"; do sleep 2; done
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /app/db/migrations/0001_edge_connector_schema.sql
+          envFrom:
+            - configMapRef:
+                name: edge-connector-config
+            - secretRef:
+                name: edge-connector-secrets
+      containers:
+        - name: edge-connector
+          image: ghcr.io/your-org/enterprise-pos/edge-connector:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: edge-connector-config
+            - secretRef:
+                name: edge-connector-secrets
+          ports:
+            - containerPort: 4011
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 4011
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 4011
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge-connector
+spec:
+  selector:
+    app.kubernetes.io/name: edge-connector
+  ports:
+    - name: http
+      port: 4011
+      targetPort: 4011

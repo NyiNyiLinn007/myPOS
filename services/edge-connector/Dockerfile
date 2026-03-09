@@ -16,6 +16,7 @@ COPY package*.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/services/edge-connector/dist ./dist
 COPY services/edge-connector/package.json ./package.json
+COPY services/edge-connector/.env.example ./.env.example
 COPY services/edge-connector/db ./db
 
 EXPOSE 4011

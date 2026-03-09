@@ -1,0 +1,519 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d postgres']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pos-net
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../../database/bootstrap:/docker-entrypoint-initdb.d:ro
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pos-net
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-pos}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-pos}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbitmq_prometheus return_per_object_metrics true
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pos-net
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+      - '15692:15692'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    restart: unless-stopped
+    networks:
+      - pos-net
+    ports:
+      - '16686:16686'
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.101.0
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol/config.yaml']
+    depends_on:
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', '/otelcol-contrib', '--config=/etc/otelcol/config.yaml', '--dry-run']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - pos-net
+    ports:
+      - '4317:4317'
+      - '4318:4318'
+    volumes:
+      - ../otel/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+
+  migrations:
+    image: postgres:16-alpine
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ['sh', '/scripts/run-migrations.sh']
+    environment:
+      AUTH_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_auth
+      CATALOG_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_catalog
+      EDGE_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_edge
+      GATEWAY_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_gateway
+      NOTIFICATIONS_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_notifications
+      ORDERS_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_orders
+      PAYMENTS_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_payments
+      PSP_SIMULATOR_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_psp_simulator
+      RECONCILIATION_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_reconciliation
+    networks:
+      - pos-net
+    volumes:
+      - ./run-migrations.sh:/scripts/run-migrations.sh:ro
+      - ../../services/api-gateway/db/migrations:/migrations/api-gateway:ro
+      - ../../services/auth/db/migrations:/migrations/auth:ro
+      - ../../services/catalog/db/migrations:/migrations/catalog:ro
+      - ../../services/orders/db/migrations:/migrations/orders:ro
+      - ../../services/payments/db/migrations:/migrations/payments:ro
+      - ../../services/psp-simulator/db/migrations:/migrations/psp-simulator:ro
+      - ../../services/reconciliation/db/migrations:/migrations/reconciliation:ro
+      - ../../services/notifications/db/migrations:/migrations/notifications:ro
+      - ../../services/edge-connector/db/migrations:/migrations/edge-connector:ro
+
+  auth:
+    build:
+      context: ../..
+      dockerfile: services/auth/Dockerfile
+    image: enterprise-pos/auth:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_BOOTSTRAP_TENANT: 'true'
+      ALLOW_SELF_REGISTRATION: 'false'
+      AUTH_ACCESS_TOKEN_TTL_SECONDS: '900'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      AUTH_REFRESH_TOKEN_TTL_SECONDS: '2592000'
+      AUTH_TOKEN_HASH_SECRET: ${AUTH_TOKEN_HASH_SECRET:-replace-with-at-least-32-characters}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_auth
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      PORT: 4001
+      PUBLIC_BASE_URL: http://auth:4001
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  catalog:
+    build:
+      context: ../..
+      dockerfile: services/catalog/Dockerfile
+    image: enterprise-pos/catalog:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_catalog
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      PORT: 4002
+      PUBLIC_BASE_URL: http://catalog:4002
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4002/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  orders:
+    build:
+      context: ../..
+      dockerfile: services/orders/Dockerfile
+    image: enterprise-pos/orders:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_orders
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      PORT: 4003
+      PUBLIC_BASE_URL: http://orders:4003
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4003/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  psp-simulator:
+    build:
+      context: ../..
+      dockerfile: services/psp-simulator/Dockerfile
+    image: enterprise-pos/psp-simulator:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_psp_simulator
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      OUTBOUND_TIMEOUT_MS: '10000'
+      PORT: 4010
+      PUBLIC_BASE_URL: http://psp-simulator:4010
+      SIMULATOR_API_KEY: ${SIMULATOR_API_KEY:-sim-api-key}
+      SIMULATOR_WEBHOOK_SECRET: ${SIMULATOR_WEBHOOK_SECRET:-simulator-secret}
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4010/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  payments:
+    build:
+      context: ../..
+      dockerfile: services/payments/Dockerfile
+    image: enterprise-pos/payments:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+      psp-simulator:
+        condition: service_healthy
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_payments
+      HOST: 0.0.0.0
+      KMS_KEY_ALIAS: alias/enterprise-pos-payments
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      OUTBOUND_TIMEOUT_MS: '10000'
+      PORT: 4004
+      PUBLIC_BASE_URL: http://payments:4004
+      SIMULATOR_API_KEY: ${SIMULATOR_API_KEY:-sim-api-key}
+      SIMULATOR_BASE_URL: http://psp-simulator:4010
+      SIMULATOR_WEBHOOK_SECRET: ${SIMULATOR_WEBHOOK_SECRET:-simulator-secret}
+      STRIPE_API_BASE_URL: https://api.stripe.com
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4004/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  reconciliation:
+    build:
+      context: ../..
+      dockerfile: services/reconciliation/Dockerfile
+    image: enterprise-pos/reconciliation:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_reconciliation
+      HOST: 0.0.0.0
+      KMS_KEY_ALIAS: alias/enterprise-pos-reconciliation
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      PORT: 4005
+      PUBLIC_BASE_URL: http://reconciliation:4005
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4005/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  notifications:
+    build:
+      context: ../..
+      dockerfile: services/notifications/Dockerfile
+    image: enterprise-pos/notifications:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_notifications
+      DELIVERY_RETRY_DELAY_MS: '300000'
+      DELIVERY_TIMEOUT_MS: '5000'
+      HOST: 0.0.0.0
+      KMS_KEY_ALIAS: alias/enterprise-pos-notifications
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      NOTIFICATIONS_ENCRYPTION_KEY_BASE64: ${NOTIFICATIONS_ENCRYPTION_KEY_BASE64:-}
+      PORT: 4006
+      PUBLIC_BASE_URL: http://notifications:4006
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4006/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+
+  edge-connector:
+    build:
+      context: ../..
+      dockerfile: services/edge-connector/Dockerfile
+    image: enterprise-pos/edge-connector:local
+    restart: unless-stopped
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_LOCAL_TRANSPORT: 'true'
+      ALLOW_SIMULATED_HARDWARE: 'true'
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_edge
+      EDGE_PAIRING_CODE: ${EDGE_PAIRING_CODE:-local-pairing-code-change-me}
+      EDGE_SESSION_TTL_MINUTES: '30'
+      EDGE_TOKEN_PEPPER: ${EDGE_TOKEN_PEPPER:-replace-with-at-least-32-characters}
+      EDGE_WORKSTATION_ID: register-1
+      HOST: 0.0.0.0
+      KMS_KEY_ALIAS: alias/enterprise-pos-edge
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      PORT: 4011
+      PUBLIC_BASE_URL: http://edge-connector:4011
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4011/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - pos-net
+    ports:
+      - '4107:4011'
+
+  api-gateway:
+    build:
+      context: ../..
+      dockerfile: services/api-gateway/Dockerfile
+    image: enterprise-pos/api-gateway:local
+    restart: unless-stopped
+    depends_on:
+      auth:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      reconciliation:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      ALLOW_INSECURE_DEV_AUTH: 'true'
+      AUTH_BASE_URL: http://auth:4001
+      AUTH_JWT_AUDIENCE: enterprise-pos
+      AUTH_JWT_ISSUER: enterprise-pos-auth
+      CATALOG_BASE_URL: http://catalog:4002
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      DATABASE_POOL_MAX: '20'
+      DATABASE_SSL: 'false'
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_pos_gateway
+      HOST: 0.0.0.0
+      KMS_KEY_ALIAS: alias/enterprise-pos-api-gateway
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: development
+      NOTIFICATIONS_BASE_URL: http://notifications:4006
+      ORDERS_BASE_URL: http://orders:4003
+      OUTBOUND_TIMEOUT_MS: '5000'
+      PAYMENTS_BASE_URL: http://payments:4004
+      PORT: 4000
+      PUBLIC_BASE_URL: http://localhost:4000
+      RECONCILIATION_BASE_URL: http://reconciliation:4005
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4000/health/ready >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    networks:
+      - pos-net
+    ports:
+      - '4000:4000'
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    depends_on:
+      - api-gateway
+      - auth
+      - catalog
+      - orders
+      - payments
+      - psp-simulator
+      - reconciliation
+      - notifications
+      - edge-connector
+      - rabbitmq
+      - otel-collector
+    networks:
+      - pos-net
+    ports:
+      - '9090:9090'
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_started
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    networks:
+      - pos-net
+    ports:
+      - '3001:3000'
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ../grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+
+  pos-ui:
+    build:
+      context: ../..
+      dockerfile: web/pos-ui/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:4000
+        VITE_EDGE_WS_URL: ws://127.0.0.1:4107/rpc/v1
+        VITE_PAYMENT_PROVIDER: psp-sim
+        VITE_PAYMENT_TOKEN: sim_tok_pos_ui
+    image: enterprise-pos/pos-ui:local
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - pos-net
+    ports:
+      - '4173:4173'
+
+networks:
+  pos-net:
+    driver: bridge
+
+volumes:
+  grafana-data:
+  postgres-data:
+  prometheus-data:
+  rabbitmq-data:
+  redis-data:

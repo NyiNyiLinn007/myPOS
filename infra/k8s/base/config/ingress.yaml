@@ -1,0 +1,38 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: enterprise-pos
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 5m
+    nginx.ingress.kubernetes.io/websocket-services: edge-connector
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - pos.example.com
+      secretName: enterprise-pos-tls
+  rules:
+    - host: pos.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 4000
+          - path: /rpc/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: edge-connector
+                port:
+                  number: 4011
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: pos-ui
+                port:
+                  number: 4173

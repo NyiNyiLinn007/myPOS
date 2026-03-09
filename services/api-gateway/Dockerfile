@@ -16,7 +16,8 @@ COPY package*.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/services/api-gateway/dist ./dist
 COPY services/api-gateway/package.json ./package.json
+COPY services/api-gateway/.env.example ./.env.example
 COPY services/api-gateway/db ./db
 
 EXPOSE 4000
-CMD ["node", "dist/server.js"]
+CMD ["node", "dist/src/server.js"]

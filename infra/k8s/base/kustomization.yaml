@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: enterprise-pos
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: enterprise-pos
+
+resources:
+  - namespace/namespace.yaml
+  - config/ingress.yaml
+  - postgres
+  - redis/resources.yaml
+  - rabbitmq/resources.yaml
+  - jaeger/resources.yaml
+  - otel-collector
+  - prometheus
+  - grafana
+  - api-gateway/resources.yaml
+  - auth/resources.yaml
+  - catalog/resources.yaml
+  - orders/resources.yaml
+  - payments/resources.yaml
+  - psp-simulator/resources.yaml
+  - reconciliation/resources.yaml
+  - notifications/resources.yaml
+  - edge-connector/resources.yaml
+  - pos-ui/resources.yaml

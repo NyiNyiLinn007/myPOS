@@ -1,0 +1,28 @@
+services:
+  auth:
+    ports:
+      - '4001:4001'
+
+  catalog:
+    ports:
+      - '4002:4002'
+
+  orders:
+    ports:
+      - '4003:4003'
+
+  payments:
+    ports:
+      - '4004:4004'
+
+  reconciliation:
+    ports:
+      - '4005:4005'
+
+  notifications:
+    ports:
+      - '4006:4006'
+
+  psp-simulator:
+    ports:
+      - '4010:4010'
