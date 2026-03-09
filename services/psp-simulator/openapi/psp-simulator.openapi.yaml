@@ -1,0 +1,321 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS PSP Simulator Service
+  version: 1.0.0
+  description: >
+    Local payment service simulator for authorize, capture, refund, void, and signed webhook dispatch.
+servers:
+  - url: http://localhost:4010
+tags:
+  - name: SimulatorPayments
+  - name: SimulatorWebhooks
+paths:
+  /api/v1/payments/authorize:
+    post:
+      tags: [SimulatorPayments]
+      summary: Authorize or auto-capture a simulated payment
+      parameters:
+        - in: header
+          name: x-api-key
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeRequest'
+      responses:
+        '200':
+          description: Simulated provider response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulatorOperationResponse'
+  /api/v1/payments/{providerPaymentId}:
+    get:
+      tags: [SimulatorPayments]
+      summary: Fetch the stored simulated payment aggregate
+      parameters:
+        - in: path
+          name: providerPaymentId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Simulated payment detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulatorPaymentDetail'
+  /api/v1/payments/{providerPaymentId}/capture:
+    post:
+      tags: [SimulatorPayments]
+      summary: Capture a simulated authorization
+      parameters:
+        - in: path
+          name: providerPaymentId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+      responses:
+        '200':
+          description: Simulated provider response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulatorOperationResponse'
+  /api/v1/payments/{providerPaymentId}/refunds:
+    post:
+      tags: [SimulatorPayments]
+      summary: Refund a simulated captured payment
+      parameters:
+        - in: path
+          name: providerPaymentId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '200':
+          description: Simulated provider response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulatorOperationResponse'
+  /api/v1/payments/{providerPaymentId}/void:
+    post:
+      tags: [SimulatorPayments]
+      summary: Void a simulated authorization
+      parameters:
+        - in: path
+          name: providerPaymentId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidRequest'
+      responses:
+        '200':
+          description: Simulated provider response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulatorOperationResponse'
+  /api/v1/payments/{providerPaymentId}/webhooks:
+    post:
+      tags: [SimulatorWebhooks]
+      summary: Dispatch a signed simulator webhook payload to a callback target
+      parameters:
+        - in: path
+          name: providerPaymentId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchWebhookRequest'
+      responses:
+        '202':
+          description: Webhook queued or dispatched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchWebhookResponse'
+components:
+  schemas:
+    AuthorizeRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, captureMode, currencyCode, idempotencyKey, orderId, paymentToken]
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 1
+        captureMode:
+          type: string
+          enum: [manual, automatic]
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        idempotencyKey:
+          type: string
+        orderId:
+          type: string
+          format: uuid
+        paymentToken:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    CaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, idempotencyKey]
+      properties:
+        amountMinor:
+          type: integer
+        idempotencyKey:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    RefundRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, idempotencyKey]
+      properties:
+        amountMinor:
+          type: integer
+        idempotencyKey:
+          type: string
+        reason:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    VoidRequest:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey]
+      properties:
+        idempotencyKey:
+          type: string
+        reason:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    DispatchWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum:
+            [payment.captured, payment.refunded, payment.voided, chargeback.created, chargeback.closed]
+        amountMinor:
+          type: integer
+        totalRefundedMinor:
+          type: integer
+        outcome:
+          type: string
+          enum: [won, lost]
+        callbackUrl:
+          type: string
+          format: uri
+        deliveryId:
+          type: string
+    SimulatorOperationResponse:
+      type: object
+      properties:
+        providerPaymentId:
+          type: string
+        providerOperationId:
+          type: string
+        status:
+          type: string
+        authorizedMinor:
+          type: integer
+        capturedMinor:
+          type: integer
+        refundedMinor:
+          type: integer
+        failureCode:
+          type: string
+          nullable: true
+        failureMessage:
+          type: string
+          nullable: true
+        rawResponse:
+          type: object
+          additionalProperties: true
+    SimulatorPaymentDetail:
+      type: object
+      properties:
+        providerPaymentId:
+          type: string
+        merchantOrderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        captureMode:
+          type: string
+          enum: [manual, automatic]
+        currencyCode:
+          type: string
+        authorizedMinor:
+          type: integer
+        capturedMinor:
+          type: integer
+        refundedMinor:
+          type: integer
+        scenario:
+          type: object
+          additionalProperties: true
+        metadata:
+          type: object
+          additionalProperties: true
+        operations:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              operationType:
+                type: string
+              status:
+                type: string
+              amountMinor:
+                type: integer
+              providerOperationId:
+                type: string
+              failureCode:
+                type: string
+                nullable: true
+              failureMessage:
+                type: string
+                nullable: true
+              metadata:
+                type: object
+                additionalProperties: true
+    DispatchWebhookResponse:
+      type: object
+      properties:
+        deliveryId:
+          type: string
+        callbackStatusCode:
+          type: integer
+          nullable: true
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        payload:
+          type: object
+          additionalProperties: true
