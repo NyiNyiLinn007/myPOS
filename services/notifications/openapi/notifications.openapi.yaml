@@ -1,0 +1,273 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Notifications Service
+  version: 1.0.0
+  description: >
+    Event subscription, delivery, and retry APIs for tenant-scoped notification webhooks.
+servers:
+  - url: https://notifications.enterprise-pos.example.com
+tags:
+  - name: Subscriptions
+  - name: Events
+  - name: Deliveries
+paths:
+  /api/v1/subscriptions:
+    post:
+      tags: [Subscriptions]
+      summary: Register a notification webhook subscription
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterSubscriptionRequest'
+      responses:
+        '201':
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+    get:
+      tags: [Subscriptions]
+      summary: List tenant notification subscriptions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Subscription list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Subscription'
+  /api/v1/subscriptions/{subscriptionId}:
+    get:
+      tags: [Subscriptions]
+      summary: Fetch a single notification subscription
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subscriptionId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+  /api/v1/internal/events:
+    post:
+      tags: [Events]
+      summary: Ingest a tenant-scoped domain event for notification fan-out
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestEventRequest'
+      responses:
+        '200':
+          description: Event processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestEventResponse'
+  /api/v1/event-receipts/{receiptId}/deliveries:
+    get:
+      tags: [Deliveries]
+      summary: List deliveries generated for an ingested event receipt
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: receiptId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Delivery list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryView'
+  /api/v1/deliveries/{deliveryId}/retry:
+    post:
+      tags: [Deliveries]
+      summary: Retry a failed notification delivery
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: deliveryId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Delivery updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [name, eventPatterns, callbackUrl]
+      properties:
+        name:
+          type: string
+        eventPatterns:
+          type: array
+          items:
+            type: string
+        callbackUrl:
+          type: string
+          format: uri
+        signingSecret:
+          type: string
+          nullable: true
+    Subscription:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        channel:
+          type: string
+          enum: [webhook]
+        eventPatterns:
+          type: array
+          items:
+            type: string
+        callbackUrl:
+          type: string
+          format: uri
+        active:
+          type: boolean
+        createdBy:
+          type: string
+        lastDeliveryAt:
+          type: string
+          format: date-time
+          nullable: true
+    IngestEventRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceService, eventId, eventType, payload]
+      properties:
+        sourceService:
+          type: string
+        eventId:
+          type: string
+        eventType:
+          type: string
+        subjectId:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+          nullable: true
+        payload:
+          type: object
+          additionalProperties: true
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventReceiptId:
+          type: string
+          format: uuid
+        subscriptionId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        status:
+          type: string
+          enum: [queued, delivered, failed]
+        attemptCount:
+          type: integer
+        lastResponseStatusCode:
+          type: integer
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+        nextAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+    IngestEventResponse:
+      type: object
+      properties:
+        receiptId:
+          type: string
+          format: uuid
+        duplicate:
+          type: boolean
+        deliveryCount:
+          type: integer
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+    EventReceipt:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceService:
+          type: string
+        eventId:
+          type: string
+        eventType:
+          type: string
+        subjectId:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+    DeliveryView:
+      type: object
+      properties:
+        receipt:
+          $ref: '#/components/schemas/EventReceipt'
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
