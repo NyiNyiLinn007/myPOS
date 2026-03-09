@@ -1,0 +1,184 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Edge Connector
+  version: 1.0.0
+  description: >
+    Local pairing, session issuance, device inventory, and command audit APIs for the POS edge connector.
+servers:
+  - url: https://127.0.0.1:4011
+tags:
+  - name: Pairing
+  - name: Devices
+  - name: Audit
+paths:
+  /api/v1/pairings:
+    post:
+      tags: [Pairing]
+      summary: Pair a browser client with the local edge connector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairClientRequest'
+      responses:
+        '201':
+          description: Client paired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairClientResponse'
+  /api/v1/sessions:
+    post:
+      tags: [Pairing]
+      summary: Exchange a paired client token for a short-lived WebSocket session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateSessionResponse'
+  /api/v1/devices:
+    get:
+      tags: [Devices]
+      summary: List available local hardware devices
+      security:
+        - clientToken: []
+      responses:
+        '200':
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Device'
+  /api/v1/command-audit:
+    get:
+      tags: [Audit]
+      summary: Read audited edge command activity
+      security:
+        - clientToken: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Command audit log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CommandAuditRecord'
+components:
+  securitySchemes:
+    clientToken:
+      type: apiKey
+      in: header
+      name: x-edge-client-token
+  schemas:
+    PairClientRequest:
+      type: object
+      additionalProperties: false
+      required: [clientName, pairingCode]
+      properties:
+        clientName:
+          type: string
+        pairingCode:
+          type: string
+        allowedOrigins:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+    PairClientResponse:
+      type: object
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        clientToken:
+          type: string
+        websocketBaseUrl:
+          type: string
+          format: uri
+        workstationId:
+          type: string
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [clientToken]
+      properties:
+        clientToken:
+          type: string
+    CreateSessionResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        sessionToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        websocketUrl:
+          type: string
+          format: uri
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [printer, scanner, cash_drawer, scale, terminal]
+        status:
+          type: string
+          enum: [online, degraded, offline]
+        capabilities:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    CommandAuditRecord:
+      type: object
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        commandName:
+          type: string
+        deviceType:
+          type: string
+        deviceId:
+          type: string
+        status:
+          type: string
+          enum: [success, failed, rejected]
+        occurredAt:
+          type: string
+          format: date-time
