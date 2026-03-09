@@ -1,0 +1,466 @@
+openapi: 3.1.0
+info:
+  title: Enterprise POS Reconciliation Service
+  version: 1.0.0
+  description: >
+    Reconciliation APIs for closing settlement batches, importing provider settlement lines,
+    matching expected transactions, resolving discrepancies, and reading reporting summaries.
+servers:
+  - url: https://reconciliation.enterprise-pos.example.com
+tags:
+  - name: Reconciliation
+  - name: Reports
+paths:
+  /api/v1/reconciliation/batches:
+    post:
+      tags: [Reconciliation]
+      summary: Close a reconciliation batch with expected transactions
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloseBatchRequest'
+      responses:
+        '201':
+          description: Batch created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBatchDetail'
+  /api/v1/reconciliation/batches/{batchId}:
+    get:
+      tags: [Reconciliation]
+      summary: Fetch a reconciliation batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: batchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Batch detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBatchDetail'
+  /api/v1/reconciliation/batches/{batchId}/imports:
+    post:
+      tags: [Reconciliation]
+      summary: Import provider settlement lines for a batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: batchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestSettlementRequest'
+      responses:
+        '201':
+          description: Settlement import accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementImportAck'
+  /api/v1/reconciliation/batches/{batchId}/match:
+    post:
+      tags: [Reconciliation]
+      summary: Run reconciliation and generate discrepancy records
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: batchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Batch reconciled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBatchDetail'
+  /api/v1/reconciliation/batches/{batchId}/discrepancies/{discrepancyId}/resolve:
+    post:
+      tags: [Reconciliation]
+      summary: Resolve or ignore a reconciliation discrepancy
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: batchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: discrepancyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveDiscrepancyRequest'
+      responses:
+        '200':
+          description: Discrepancy resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBatchDetail'
+  /api/v1/reports/reconciliation-summary:
+    get:
+      tags: [Reports]
+      summary: List reconciliation batches and aggregate summary totals
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: dateFrom
+          required: true
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: dateTo
+          required: true
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: storeId
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Summary report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationSummaryReport'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    SettlementProvider:
+      type: string
+      enum: [stripe, psp-sim]
+    ExpectedTransaction:
+      type: object
+      additionalProperties: false
+      required:
+        [paymentId, orderId, providerPaymentId, transactionType, currencyCode, grossMinor, feeMinor, netMinor]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        providerPaymentId:
+          type: string
+        transactionType:
+          type: string
+          enum: [sale, refund]
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        grossMinor:
+          type: integer
+        feeMinor:
+          type: integer
+        netMinor:
+          type: integer
+        metadata:
+          type: object
+          additionalProperties: true
+    CloseBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [storeId, businessDate, provider, currencyCode, expectedTransactions]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        businessDate:
+          type: string
+          format: date
+        provider:
+          $ref: '#/components/schemas/SettlementProvider'
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        expectedTransactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpectedTransaction'
+    SettlementEntry:
+      type: object
+      additionalProperties: false
+      required:
+        [externalSettlementId, entryType, currencyCode, grossMinor, feeMinor, netMinor, settledAt]
+      properties:
+        externalSettlementId:
+          type: string
+        providerPaymentId:
+          type: string
+          nullable: true
+        entryType:
+          type: string
+          enum: [sale, refund, chargeback, fee_adjustment]
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        grossMinor:
+          type: integer
+        feeMinor:
+          type: integer
+        netMinor:
+          type: integer
+        settledAt:
+          type: string
+          format: date-time
+        metadata:
+          type: object
+          additionalProperties: true
+    IngestSettlementRequest:
+      type: object
+      additionalProperties: false
+      required: [importKey, entries]
+      properties:
+        importKey:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementEntry'
+    ResolveDiscrepancyRequest:
+      type: object
+      additionalProperties: false
+      required: [resolution]
+      properties:
+        resolution:
+          type: string
+          enum: [resolved, ignored]
+        note:
+          type: string
+    SettlementImportAck:
+      type: object
+      properties:
+        batchId:
+          type: string
+          format: uuid
+        duplicated:
+          type: boolean
+        importedCount:
+          type: integer
+        status:
+          type: string
+    ReconciliationBatch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        businessDate:
+          type: string
+          format: date
+        provider:
+          $ref: '#/components/schemas/SettlementProvider'
+        currencyCode:
+          type: string
+        status:
+          type: string
+          enum: [closed, matched, needs_review]
+        expectedSaleCount:
+          type: integer
+        expectedRefundCount:
+          type: integer
+        expectedGrossMinor:
+          type: integer
+        expectedRefundMinor:
+          type: integer
+        expectedNetMinor:
+          type: integer
+        actualSaleCount:
+          type: integer
+        actualRefundCount:
+          type: integer
+        actualGrossMinor:
+          type: integer
+        actualRefundMinor:
+          type: integer
+        actualNetMinor:
+          type: integer
+        discrepancyCount:
+          type: integer
+    SettlementImport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        importKey:
+          type: string
+        entryCount:
+          type: integer
+        createdBy:
+          type: string
+    Discrepancy:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [missing_settlement, unexpected_settlement, amount_mismatch, chargeback]
+        status:
+          type: string
+          enum: [open, resolved, ignored]
+        paymentId:
+          type: string
+          format: uuid
+          nullable: true
+        providerPaymentId:
+          type: string
+          nullable: true
+        currencyCode:
+          type: string
+          nullable: true
+        expectedNetMinor:
+          type: integer
+          nullable: true
+        actualNetMinor:
+          type: integer
+          nullable: true
+        detail:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        resolutionNote:
+          type: string
+          nullable: true
+    Snapshot:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        discrepancyCount:
+          type: integer
+        generatedAt:
+          type: string
+          format: date-time
+    ReconciliationBatchDetail:
+      allOf:
+        - $ref: '#/components/schemas/ReconciliationBatch'
+        - type: object
+          properties:
+            expectedTransactions:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExpectedTransaction'
+            imports:
+              type: array
+              items:
+                $ref: '#/components/schemas/SettlementImport'
+            settlementEntries:
+              type: array
+              items:
+                $ref: '#/components/schemas/SettlementEntry'
+            discrepancies:
+              type: array
+              items:
+                $ref: '#/components/schemas/Discrepancy'
+            snapshot:
+              $ref: '#/components/schemas/Snapshot'
+              nullable: true
+    SummaryItem:
+      type: object
+      properties:
+        batchId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        businessDate:
+          type: string
+          format: date
+        provider:
+          $ref: '#/components/schemas/SettlementProvider'
+        currencyCode:
+          type: string
+        status:
+          type: string
+          enum: [closed, matched, needs_review]
+        expectedNetMinor:
+          type: integer
+        actualNetMinor:
+          type: integer
+        discrepancyCount:
+          type: integer
+        generatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    SummaryTotals:
+      type: object
+      properties:
+        batchCount:
+          type: integer
+        matchedCount:
+          type: integer
+        reviewCount:
+          type: integer
+        expectedNetMinor:
+          type: integer
+        actualNetMinor:
+          type: integer
+        openDiscrepancyCount:
+          type: integer
+    ReconciliationSummaryReport:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SummaryItem'
+        totals:
+          $ref: '#/components/schemas/SummaryTotals'
